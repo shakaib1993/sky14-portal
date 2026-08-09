@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>SkyElectric Admin Code</title>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --panel: #16213e;
+    --green: #4ade80;
+    --red: #f87171;
+    --text: #e0e0e0;
+    --muted: #9090a0;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap {
+    min-height: 100%;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 24px;
+    text-align: center;
+  }
+  h1 {
+    color: var(--text);
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 6px 0;
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.9rem;
+    margin: 0 0 32px 0;
+  }
+  .code {
+    font-family: "SF Mono", "Consolas", monospace;
+    font-size: 4rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--green);
+    transition: color 0.3s ease;
+    margin: 0 0 16px 0;
+    user-select: all;
+    -webkit-user-select: all;
+  }
+  .code.warn { color: var(--red); }
+  .timer {
+    color: var(--muted);
+    font-size: 1rem;
+    margin-bottom: 28px;
+  }
+  .bar-track {
+    width: 220px;
+    height: 6px;
+    background: #2a2a4a;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 32px;
+  }
+  .bar-fill {
+    height: 100%;
+    background: var(--green);
+    transition: width 1s linear, background 0.3s ease;
+  }
+  .bar-fill.warn { background: var(--red); }
+  button {
+    background: var(--panel);
+    color: var(--text);
+    border: none;
+    border-radius: 10px;
+    padding: 14px 32px;
+    font-size: 1rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  button:active { opacity: 0.7; }
+  .hint {
+    color: #606070;
+    font-size: 0.8rem;
+    margin-top: 28px;
+    max-width: 280px;
+  }
+  .toast {
+    position: fixed;
+    bottom: 40px;
+    background: var(--green);
+    color: #0a0a1a;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>SkyElectric Admin Code</h1>
+    <p class="subtitle">Enter this in the tablet's password field</p>
+
+    <div class="code" id="code">------</div>
+    <div class="timer" id="timer">--</div>
+    <div class="bar-track"><div class="bar-fill" id="bar"></div></div>
+
+    <button id="copyBtn">Tap to Copy</button>
+
+    <p class="hint">Any username works in the tablet's dialog — the field just needs to be non-empty.
+    This page works fully offline once loaded; no internet needed to generate a code.</p>
+  </div>
+
+  <div class="toast" id="toast">Copied</div>
+
+<script>
+// ---- config: the decrypted secret (verified against a real login 9 Aug 2026) ----
+const SECRET_B32 = "FCOKEA63ERXHKFFPL3YS65HBNJYLDKX564FC3RVYIBFIPOBVXH6A====";
+const TIME_STEP_SECONDS = 600;
+const DIGITS = 6;
+
+// ---- RFC 4648 base32 decode ----
+function base32Decode(input) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const clean = input.toUpperCase().replace(/=+$/, "");
+  let bits = "";
+  for (const ch of clean) {
+    const val = alphabet.indexOf(ch);
+    if (val === -1) continue;
+    bits += val.toString(2).padStart(5, "0");
+  }
+  const bytes = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) {
+    bytes.push(parseInt(bits.substring(i, i + 8), 2));
+  }
+  return new Uint8Array(bytes);
+}
+
+// ---- 8-byte big-endian counter from a number ----
+function counterBytes(counter) {
+  const buf = new ArrayBuffer(8);
+  const view = new DataView(buf);
+  // JS numbers are safe integers well past what this counter will ever reach
+  view.setUint32(0, Math.floor(counter / 4294967296));
+  view.setUint32(4, counter >>> 0);
+  return new Uint8Array(buf);
+}
+
+async function hmacSha1(keyBytes, msgBytes) {
+  const key = await crypto.subtle.importKey(
+    "raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, msgBytes);
+  return new Uint8Array(sig);
+}
+
+async function generateCode(secretB32, whenSeconds) {
+  const key = base32Decode(secretB32);
+  const counter = Math.floor(whenSeconds / TIME_STEP_SECONDS);
+  const data = counterBytes(counter);
+  const digest = await hmacSha1(key, data);
+
+  const offset = digest[digest.length - 1] & 0x0f;
+  const truncated =
+    ((digest[offset] & 0x7f) << 24) |
+    ((digest[offset + 1] & 0xff) << 16) |
+    ((digest[offset + 2] & 0xff) << 8) |
+    (digest[offset + 3] & 0xff);
+
+  const code = (truncated % Math.pow(10, DIGITS)).toString().padStart(DIGITS, "0");
+  return code;
+}
+
+const codeEl = document.getElementById("code");
+const timerEl = document.getElementById("timer");
+const barEl = document.getElementById("bar");
+const copyBtn = document.getElementById("copyBtn");
+const toastEl = document.getElementById("toast");
+
+let currentCode = "------";
+
+async function tick() {
+  const now = Date.now() / 1000;
+  const windowStart = Math.floor(now / TIME_STEP_SECONDS) * TIME_STEP_SECONDS;
+  const secondsLeft = TIME_STEP_SECONDS - Math.floor(now - windowStart);
+
+  currentCode = await generateCode(SECRET_B32, now);
+  codeEl.textContent = currentCode;
+
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+  timerEl.textContent = `valid for ${mins}m ${String(secs).padStart(2, "0")}s`;
+
+  const pct = (secondsLeft / TIME_STEP_SECONDS) * 100;
+  barEl.style.width = pct + "%";
+
+  const warn = secondsLeft <= 20;
+  codeEl.classList.toggle("warn", warn);
+  barEl.classList.toggle("warn", warn);
+}
+
+copyBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(currentCode);
+  } catch (e) {
+    // clipboard API can be blocked on some mobile browsers over file:// --
+    // fall back to a manual select so the user can still copy by hand
+    const range = document.createRange();
+    range.selectNode(codeEl);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  }
+  toastEl.classList.add("show");
+  setTimeout(() => toastEl.classList.remove("show"), 1000);
+});
+
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
