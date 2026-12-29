@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>SkyElectric Codes — System 1</title>
+<meta name="claude:search" content="An offline access-code tool that shows two six-digit time-based codes, one labeled Technician/Admin and one Maintenance, each refreshing every ten minutes, with a copy button for each. Works with no internet, like an authenticator app.">
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { background:#141428; color:#e8e8ef; font-family:-apple-system,'Segoe UI',Roboto,system-ui,sans-serif;
+         margin:0; min-height:100vh; display:flex; flex-direction:column;
+         align-items:center; justify-content:center; gap:20px; padding:24px 16px; }
+  h1 { font-size:1.25rem; margin:0 0 2px; font-weight:600; text-align:center; }
+  .sub { font-size:0.8rem; color:#8a8aa0; margin-bottom:6px; text-align:center; }
+  .card { background:#1e2444; border-radius:20px; padding:26px 20px; text-align:center;
+          width:100%; max-width:380px; box-shadow:0 6px 24px rgba(0,0,0,0.35); }
+  .label { font-size:1.05rem; color:#9a9ab5; margin-bottom:12px; font-weight:500; }
+  .code { font-family:'Courier New',monospace; font-size:3.6rem; font-weight:bold;
+          color:#4ade80; letter-spacing:6px; line-height:1.1; }
+  .code.warn { color:#f87171; }
+  .timer { font-size:0.95rem; color:#8a8aa0; margin-top:10px; }
+  .copy { margin-top:18px; background:#2a3160; color:#e8e8ef; border:none;
+          padding:14px 0; border-radius:12px; cursor:pointer; font-size:1.05rem;
+          width:100%; font-weight:500; }
+  .copy:active { background:#4ade80; color:#141428; }
+  .foot { font-size:0.72rem; color:#5a5a70; text-align:center; max-width:360px; line-height:1.5; }
+  .clock { font-size:0.72rem; color:#5a5a70; }
+</style>
+</head>
+<body>
+  <div>
+    <h1>SkyElectric Access Codes — System 1</h1>
+    <div class="sub">Works fully offline</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Technician / Admin</div>
+    <div class="code" id="techCode">------</div>
+    <div class="timer" id="techTimer"></div>
+    <button class="copy" onclick="copyCode('techCode', this)">Copy code</button>
+  </div>
+
+  <div class="card">
+    <div class="label">Maintenance</div>
+    <div class="code" id="maintCode">------</div>
+    <div class="timer" id="maintTimer"></div>
+    <button class="copy" onclick="copyCode('maintCode', this)">Copy code</button>
+  </div>
+
+  <div class="foot">
+    Any username works &mdash; it just needs to be non-empty.<br>
+    Codes change every 10 minutes.<br>
+    <span class="clock" id="clock"></span>
+  </div>
+
+<script>
+/* ===== Self-contained TOTP: pure-JS SHA-1 + HMAC, no libraries ===== */
+function padStr(s,len,ch){ s=String(s); while(s.length<len){ s=ch+s; } return s; }
+function sha1(bytes){
+  function rotl(n,s){return ((n<<s)|(n>>>(32-s)))>>>0;}
+  var ml=bytes.length*8;
+  bytes=bytes.slice();
+  bytes.push(0x80);
+  while(bytes.length%64!==56) bytes.push(0);
+  for(var i=7;i>=0;i--) bytes.push((ml/Math.pow(2,i*8))&0xff);
+  var h0=0x67452301,h1=0xEFCDAB89,h2=0x98BADCFE,h3=0x10325476,h4=0xC3D2E1F0;
+  for(var j=0;j<bytes.length;j+=64){
+    var w=new Array(80);
+    for(var i=0;i<16;i++) w[i]=((bytes[j+i*4]<<24)|(bytes[j+i*4+1]<<16)|(bytes[j+i*4+2]<<8)|(bytes[j+i*4+3]))>>>0;
+    for(var i=16;i<80;i++) w[i]=rotl((w[i-3]^w[i-8]^w[i-14]^w[i-16])>>>0,1);
+    var a=h0,b=h1,c=h2,d=h3,e=h4;
+    for(var i=0;i<80;i++){
+      var f,k;
+      if(i<20){f=((b&c)|((~b)&d))>>>0;k=0x5A827999;}
+      else if(i<40){f=(b^c^d)>>>0;k=0x6ED9EBA1;}
+      else if(i<60){f=((b&c)|(b&d)|(c&d))>>>0;k=0x8F1BBCDC;}
+      else{f=(b^c^d)>>>0;k=0xCA62C1D6;}
+      var t=(rotl(a,5)+f+e+k+w[i])>>>0;
+      e=d;d=c;c=rotl(b,30)>>>0;b=a;a=t;
+    }
+    h0=(h0+a)>>>0;h1=(h1+b)>>>0;h2=(h2+c)>>>0;h3=(h3+d)>>>0;h4=(h4+e)>>>0;
+  }
+  var out=[];
+  [h0,h1,h2,h3,h4].forEach(function(h){out.push((h>>>24)&0xff,(h>>>16)&0xff,(h>>>8)&0xff,h&0xff);});
+  return out;
+}
+function hmacSha1(keyBytes,msgBytes){
+  var block=64;
+  if(keyBytes.length>block) keyBytes=sha1(keyBytes);
+  var key=keyBytes.slice();
+  while(key.length<block) key.push(0);
+  var oPad=[],iPad=[];
+  for(var i=0;i<block;i++){oPad.push(key[i]^0x5c);iPad.push(key[i]^0x36);}
+  return sha1(oPad.concat(sha1(iPad.concat(msgBytes))));
+}
+function base32ToBytes(b32){
+  var alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  b32=b32.replace(/=+$/,'').toUpperCase();
+  var bits="";
+  for(var i=0;i<b32.length;i++){
+    var v=alphabet.indexOf(b32[i]); if(v<0)continue;
+    bits+=padStr(v.toString(2),5,'0');
+  }
+  var bytes=[];
+  for(var i=0;i+8<=bits.length;i+=8) bytes.push(parseInt(bits.substr(i,8),2));
+  return bytes;
+}
+function generate(secretB32,whenSec){
+  var key=base32ToBytes(secretB32);
+  var counter=Math.floor(whenSec/600);
+  var cb=[];
+  for(var i=7;i>=0;i--){cb[i]=counter&0xff;counter=Math.floor(counter/256);}
+  var h=hmacSha1(key,cb);
+  var off=h[h.length-1]&0x0f;
+  var bin=(((h[off]&0x7f)<<24)|((h[off+1]&0xff)<<16)|((h[off+2]&0xff)<<8)|(h[off+3]&0xff))>>>0;
+  return padStr(String(bin%1000000),6,'0');
+}
+
+/* ===== The two secrets ===== */
+var TECH_SECRET  = "FCOKEA63ERXHKFFPL3YS65HBNJYLDKX564FC3RVYIBFIPOBVXH6A====";
+var MAINT_SECRET = "MQYDUZRYHI4GGORSMU5DOZB2GA3A====";
+
+function _flash(btn){ var o=btn.textContent; btn.textContent="Copied!"; setTimeout(function(){btn.textContent=o;},1200); }
+function _fallbackCopy(t,btn){
+  try{ var ta=document.createElement('textarea'); ta.value=t;
+    ta.setAttribute('readonly',''); ta.style.position='fixed'; ta.style.top='-1000px'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0,t.length);
+    document.execCommand('copy'); document.body.removeChild(ta); _flash(btn);
+  }catch(e){ _flash(btn); }
+}
+function copyCode(id,btn){
+  var t=document.getElementById(id).textContent;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){_flash(btn);}, function(){_fallbackCopy(t,btn);});
+  } else { _fallbackCopy(t,btn); }
+}
+function tick(){
+  var now=Date.now()/1000;
+  var left=600-Math.floor(now%600);
+  var m=Math.floor(left/60),s=left%60;
+  var txt="valid "+m+"m "+padStr(String(s),2,'0')+"s";
+  [["techCode","techTimer",TECH_SECRET],["maintCode","maintTimer",MAINT_SECRET]].forEach(function(x){
+    var el=document.getElementById(x[0]);
+    el.textContent=generate(x[2],now);
+    el.className="code"+(left<=20?" warn":"");
+    document.getElementById(x[1]).textContent=txt;
+  });
+  var d=new Date();
+  document.getElementById("clock").textContent="Device time: "+d.toLocaleString();
+  setTimeout(tick,1000);
+}
+tick();
+</script>
+</body>
+</html>
